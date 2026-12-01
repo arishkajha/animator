@@ -1,0 +1,6 @@
+build/
+public/
+.DS_Store
+.server_logs/
+.provenance/
+*.zip
