@@ -212,37 +212,64 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
   position: relative;
 }
 .companion-blob { opacity: 0.85; }
-.likeness {
-  width: 72px;
-  height: 72px;
-  display: block;
-}
-.companion-lines {
-  position: relative;
-  display: block;
-  width: 72px;
-  height: 72px;
-}
-.companion-lines .likeness {
+.companion-body { width: auto; height: auto; }
+.build-tiny { width: 48px; height: 48px; border-radius: 50%; }
+.build-small { width: 66px; height: 54px; border-radius: 46% 46% 50% 50%; }
+.build-grown { width: 72px; height: 72px; border-radius: 46% 46% 42% 42%; }
+.build-tall { width: 58px; height: 86px; border-radius: 46% 46% 40% 40%; }
+.ear {
+  display: none;
   position: absolute;
-  inset: 0;
+  top: -8px;
+  width: 14px;
+  background: var(--ink);
 }
-.companion-lines .companion-face {
-  background: transparent;
+.ear.left { left: 16%; }
+.ear.right { right: 16%; }
+.ears-nubs .ear {
+  display: block;
+  height: 10px;
+  border-radius: 8px 8px 2px 2px;
+  top: -6px;
 }
+.ears-pointed .ear {
+  display: block;
+  height: 16px;
+  top: -14px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.ears-horns .ear {
+  display: block;
+  width: 8px;
+  height: 22px;
+  top: -20px;
+  border-radius: 4px 4px 1px 1px;
+  background: #3a2a4a;
+}
+.spot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(58, 42, 74, 0.45);
+}
+.spot.a { top: 18%; left: 42%; }
+.spot.b { top: 62%; left: 22%; }
+.spot.c { top: 58%; right: 18%; }
+.spot.d { top: 34%; left: 68%; }
 .pebble-eye {
   position: absolute;
-  top: 22px;
-  width: 16px;
-  height: 18px;
+  top: 28%;
+  width: 22%;
+  height: 26%;
   border-radius: 50%;
   background: #fffaf3;
   border: 1px solid #e7c39a;
   overflow: hidden;
   animation: pebble-blink 5.6s infinite;
 }
-.pebble-eye:first-child { left: 14px; }
-.pebble-eye:nth-child(2) { right: 14px; animation-delay: 0.05s; }
+.pebble-eye.left { left: 16%; }
+.pebble-eye.right { right: 16%; animation-delay: 0.05s; }
 .pebble-pupil {
   position: absolute;
   top: 6px;
@@ -255,33 +282,33 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 }
 .pebble-blush {
   position: absolute;
-  top: 42px;
-  width: 10px;
-  height: 5px;
+  top: 58%;
+  width: 14%;
+  height: 8%;
   border-radius: 50%;
   background: #e7a0a8;
   opacity: 0.85;
 }
-.pebble-blush.left { left: 10px; }
-.pebble-blush.right { right: 10px; }
+.pebble-blush.left { left: 12%; }
+.pebble-blush.right { right: 12%; }
 .pebble-mouth {
   position: absolute;
-  left: 24px;
-  top: 46px;
-  width: 22px;
-  height: 10px;
+  left: 32%;
+  top: 68%;
+  width: 34%;
+  height: 14%;
   border-bottom: 2px solid #c45b6a;
   border-radius: 0 0 12px 12px;
 }
 .companion.worried .pebble-mouth {
-  top: 50px;
+  top: 72%;
   border-bottom: none;
   border-top: 2px solid #c45b6a;
   border-radius: 12px 12px 0 0;
 }
 .companion.sleepy .pebble-eye {
-  height: 6px;
-  top: 28px;
+  height: 8%;
+  top: 36%;
   animation: none;
 }
 .companion.dizzy .pebble-pupil {

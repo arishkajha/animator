@@ -15,11 +15,10 @@ import lustre/attribute as attr
 import lustre/effect.{type Effect}
 import lustre/element.{type Element}
 import lustre/element/html
-import lustre/element/svg
 import lustre/event
 import parser
 import render
-import shape.{type Path, Face, Line}
+import shape.{type Path}
 
 /// Your app's public address, once you've deployed it in Problem 13, such as
 /// "https://your-username.github.io/animator/".
@@ -58,6 +57,10 @@ pub type Model {
     cast_source: String,
     // Whether the companion's backstory card is open.
     story_open: Bool,
+    // The story fetched for this opening, or "" while a new one is being written.
+    story_text: String,
+    // Which request is current, so a slow reply cannot replace a newer opening.
+    story_gen: Int,
     // The encouragement currently on screen, or "" when none is showing.
     bubble: String,
     // Which encouragement comes next, and a generation so an old timer cannot
@@ -67,16 +70,22 @@ pub type Model {
   )
 }
 
-// What the corner companion is allowed to resemble.
-pub type Likeness {
-  LooksLikeFace
-  LooksLikeLines
-  NoLikeness
+// How the companion is built from the source text, not from the drawing.
+// Length picks the body. Each `case` adds ears, and enough of them grow horns.
+pub type Build {
+  Tiny
+  Small
+  Grown
+  Tall
+}
+
+pub type Look {
+  Look(build: Build, cases: Int, helpers: Int)
 }
 
 pub type Cast {
   Nobody
-  Somebody(name: String, likeness: Likeness)
+  Somebody(name: String, look: Look)
 }
 
 pub type Msg {
@@ -86,6 +95,7 @@ pub type Msg {
   SetInk(String)
   SelectDrawing(String)
   ToggleStory
+  StoryArrived(Int, String)
   Encourage
   DismissBubble(Int)
 
@@ -109,6 +119,8 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
       cast: Nobody,
       cast_source: "",
       story_open: False,
+      story_text: "",
+      story_gen: 0,
       bubble: "",
       phrase_index: 0,
       bubble_gen: 0,
@@ -128,6 +140,23 @@ fn do_later(ms: Int, callback: fn() -> Nil) -> Nil
 
 fn later(ms: Int, message: Msg) -> Effect(Msg) {
   effect.from(fn(dispatch) { do_later(ms, fn() { dispatch(message) }) })
+}
+
+@external(javascript, "./app_ffi.mjs", "writeStory")
+fn do_write_story(name: String, kind: String, callback: fn(String) -> Nil) -> Nil
+
+// Ask for a new backstory. An empty reply means the request failed, and the
+// caller keeps the story written in the app.
+fn request_story(model: Model, gen: Int) -> Effect(Msg) {
+  let kind = case model.cast {
+    Nobody -> "They have only just arrived."
+    Somebody(_, look) -> "They look " <> look_phrase(look) <> "."
+  }
+  effect.from(fn(dispatch) {
+    do_write_story(cast_name(model), kind, fn(text) {
+      dispatch(StoryArrived(gen, text))
+    })
+  })
 }
 
 // Parse and evaluate a draw function at the given shape-slider value, returning
@@ -173,34 +202,62 @@ fn parse_rate(raw: String) -> Result(Float, Nil) {
 
 // A new source grows a new companion. The same source keeps its name, so dragging
 // the shape slider does not rename anyone.
-fn adopt(model: Model, source: String, paths: List(Path)) -> Model {
+fn adopt(model: Model, source: String) -> Model {
   case model.cast_source == source {
     True -> model
     False ->
       Model(
         ..model,
         cast_source: source,
-        cast: Somebody(name: cast_name_for(source), likeness: likeness_of(paths)),
+        cast: Somebody(name: cast_name_for(source), look: look_of(source)),
+        story_text: "",
       )
   }
 }
 
-fn likeness_of(paths: List(Path)) -> Likeness {
-  case list.any(paths, has_face) {
-    True -> LooksLikeFace
-    False ->
-      case paths {
-        [] -> NoLikeness
-        _ -> LooksLikeLines
-      }
+// The body follows how much was typed. `case` and `fn` are counted as whole
+// words, so a name like "lowercase" does not grow an ear.
+fn look_of(source: String) -> Look {
+  Look(
+    build: build_of(string.length(source)),
+    cases: count_keyword(source, "case"),
+    helpers: count_keyword(source, "fn"),
+  )
+}
+
+fn build_of(letters: Int) -> Build {
+  case letters {
+    n if n < 80 -> Tiny
+    n if n < 200 -> Small
+    n if n < 450 -> Grown
+    _ -> Tall
   }
 }
 
-fn has_face(path: Path) -> Bool {
-  case path.shape {
-    Face(..) -> True
-    Line(..) -> False
+fn count_keyword(source: String, word: String) -> Int {
+  let padded =
+    " "
+    <> source
+    |> string.replace("\n", " ")
+    |> string.replace("\t", " ")
+    <> " "
+  list.length(string.split(padded, " " <> word <> " ")) - 1
+}
+
+fn look_phrase(look: Look) -> String {
+  let body = case look.build {
+    Tiny -> "small and round, because the code is short"
+    Small -> "loaf-shaped, from a modest amount of code"
+    Grown -> "round and full, from a longer program"
+    Tall -> "tall, because the code has grown long"
   }
+  let ears = case look.cases {
+    0 -> "they have no ears, since there is no case"
+    1 -> "one case gave them little nubs for ears"
+    n if n < 4 -> int.to_string(n) <> " cases gave them pointed ears"
+    n -> int.to_string(n) <> " cases grew them horns"
+  }
+  body <> ", and " <> ears
 }
 
 fn cast_name(model: Model) -> String {
@@ -246,15 +303,11 @@ fn story_of(model: Model) -> String {
   let name = cast_name(model)
   case model.cast {
     Nobody -> name <> " has not met a drawing yet."
-    Somebody(_, LooksLikeFace) ->
+    Somebody(_, look) ->
       name
-      <> " grew a face because this drawing has one. The cheeks take the colour you picked, and the eyes follow the shape slider."
-    Somebody(_, LooksLikeLines) ->
-      name
-      <> " is drawn from the same lines as the picture, with a face on top. The eyes follow the shape slider, and the colour is the one you picked."
-    Somebody(_, NoLikeness) ->
-      name
-      <> " still has a face. This drawing does not have a shape to copy yet, so the face is only the colour you picked."
+      <> " is "
+      <> look_phrase(look)
+      <> ". The cheeks take the colour you picked, and the eyes follow the shape slider."
   }
 }
 
@@ -275,9 +328,10 @@ fn paint(
   reset_clock: Bool,
 ) -> #(Model, Effect(Msg)) {
   let had_error = model.output != ""
+  let model = adopt(model, source)
   case run_source(model.shape_slider, source) {
     Ok(paths) -> {
-      let model = adopt(Model(..model, output: ""), source, paths)
+      let model = Model(..model, output: "")
       let #(model, cheer) = case had_error {
         True ->
           show_bubble(model, "You're doing great.")
@@ -390,10 +444,27 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         False -> open_drawing(model, name)
       }
 
-    ToggleStory -> #(
-      Model(..model, story_open: !model.story_open),
-      effect.none(),
-    )
+    ToggleStory ->
+      case model.story_open {
+        True -> #(Model(..model, story_open: False), effect.none())
+        False -> {
+          let gen = model.story_gen + 1
+          #(
+            Model(..model, story_open: True, story_text: "", story_gen: gen),
+            request_story(model, gen),
+          )
+        }
+      }
+
+    StoryArrived(gen, text) ->
+      case gen == model.story_gen && model.story_open {
+        True ->
+          case string.trim(text) {
+            "" -> #(Model(..model, story_text: story_of(model)), effect.none())
+            story -> #(Model(..model, story_text: story), effect.none())
+          }
+        False -> #(model, effect.none())
+      }
 
     Encourage -> encourage(model)
 
@@ -588,7 +659,7 @@ fn view_pebble(model: Model) -> Element(Msg) {
           ),
           event.on_click(ToggleStory),
         ],
-        [view_likeness(model)],
+        [view_creature(model)],
       ),
       html.span([attr.class("companion-name")], [html.text(cast_name(model))]),
       view_story(model),
@@ -597,76 +668,54 @@ fn view_pebble(model: Model) -> Element(Msg) {
   )
 }
 
-fn view_likeness(model: Model) -> Element(Msg) {
-  let likeness = case model.output != "" {
-    True -> NoLikeness
-    False ->
-      case model.cast {
-        Nobody -> NoLikeness
-        Somebody(_, kind) -> kind
-      }
-  }
-  case likeness {
-    LooksLikeFace -> face_likeness()
-    LooksLikeLines -> line_likeness(model)
-    NoLikeness -> face_likeness()
+fn current_look(model: Model) -> Look {
+  case model.cast {
+    Nobody -> look_of("")
+    Somebody(_, look) -> look
   }
 }
 
-fn face_likeness() -> Element(Msg) {
-  html.span([attr.class("companion-face")], [
-    html.span([attr.class("pebble-eye")], [
+fn view_creature(model: Model) -> Element(Msg) {
+  let look = current_look(model)
+  let build = case look.build {
+    Tiny -> "build-tiny"
+    Small -> "build-small"
+    Grown -> "build-grown"
+    Tall -> "build-tall"
+  }
+  let ears = case look.cases {
+    0 -> "ears-none"
+    1 -> "ears-nubs"
+    n if n < 4 -> "ears-pointed"
+    _ -> "ears-horns"
+  }
+  html.span([attr.class("companion-face " <> build <> " " <> ears)], [
+    html.span([attr.class("ear left")], []),
+    html.span([attr.class("ear right")], []),
+    html.span([attr.class("pebble-eye left")], [
       html.span([attr.class("pebble-pupil")], []),
     ]),
-    html.span([attr.class("pebble-eye")], [
+    html.span([attr.class("pebble-eye right")], [
       html.span([attr.class("pebble-pupil")], []),
     ]),
     html.span([attr.class("pebble-blush left")], []),
     html.span([attr.class("pebble-blush right")], []),
     html.span([attr.class("pebble-mouth")], []),
+    ..spots(look.helpers)
   ])
 }
 
-fn line_likeness(model: Model) -> Element(Msg) {
-  let strokes = case
-    run_source(model.shape_slider, data.open_source(model.library))
-  {
-    Ok(paths) -> list.take(paths, 24)
-    Error(_) -> []
+// Each helper function leaves a spot, up to four, so a pile of `fn`s freckles
+// the companion without covering its face.
+fn spots(helpers: Int) -> List(Element(Msg)) {
+  let places = ["spot a", "spot b", "spot c", "spot d"]
+  let count = case helpers > 4 {
+    True -> 4
+    False -> helpers
   }
-  html.span([attr.class("companion-lines")], [
-    svg.svg(
-      [
-        attr.class("likeness"),
-        attr.attribute("viewBox", "-500 -500 1000 1000"),
-      ],
-      list.filter_map(strokes, line_stroke),
-    ),
-    face_likeness(),
-  ])
-}
-
-fn line_stroke(path: Path) -> Result(Element(Msg), Nil) {
-  case path.shape {
-    Line(a, b) ->
-      Ok(svg.polyline([
-        attr.attribute(
-          "points",
-          float.to_string(a.x)
-            <> ","
-            <> float.to_string(a.y)
-            <> " "
-            <> float.to_string(b.x)
-            <> ","
-            <> float.to_string(b.y),
-        ),
-        attr.attribute("fill", "none"),
-        attr.attribute("stroke", "var(--ink)"),
-        attr.attribute("stroke-width", "28"),
-        attr.attribute("stroke-linecap", "round"),
-      ]))
-    Face(..) -> Error(Nil)
-  }
+  list.map(list.take(places, count), fn(class) {
+    html.span([attr.class(class)], [])
+  })
 }
 
 fn view_story(model: Model) -> Element(Msg) {
@@ -675,7 +724,12 @@ fn view_story(model: Model) -> Element(Msg) {
     True ->
       html.aside([attr.class("pebble-story")], [
         html.p([attr.class("pebble-story-title")], [html.text(cast_name(model))]),
-        html.p([], [html.text(story_of(model))]),
+        html.p([], [
+          html.text(case model.story_text {
+            "" -> "Writing a new story…"
+            story -> story
+          }),
+        ]),
       ])
   }
 }
